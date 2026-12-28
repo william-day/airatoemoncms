@@ -13,4 +13,5 @@ services:
             - AIRATOEMONCMS_LOGLEVEL=WARNING  # Set log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
         command: python airatoemoncms.py 
         privileged: true
+        stop_grace_period: 20s  # Time to close the Bluetooth session cleanly
         restart: "always"

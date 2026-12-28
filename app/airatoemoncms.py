@@ -1,7 +1,8 @@
 from pyairahome import AiraHome
-from pyairahome.utils.exceptions import BLEConnectionError
 import requests
 import os
+import signal
+import sys
 import time
 import json
 import logging
@@ -13,6 +14,10 @@ from monthly_log import MonthlyFileHandler
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
 CONFIG_FILEPATH = '/config/airatoemoncms.yml'
 LOGS_FILEPATH = '/logs/airatoemoncms.log'
+
+# Seconds to wait before reconnecting, doubling after each failure
+FIRST_RETRY_WAIT = 5
+MAX_RETRY_WAIT = 80
 
 # We don't want to continue heat calcs if heatpump is not running for a while
 heatpump_hold_running = 0
@@ -147,8 +152,98 @@ def load_config():
     exit(1)
 
 
+def handle_sigterm(signum, frame):
+    # Python ignores SIGTERM by default when it is the container's main process, so
+    # "docker stop" would end in a kill that leaves the Bluetooth session open.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    logger.info("Stop requested - disconnecting")
+    sys.exit(0)
+
+
+def safe_disconnect(aira):
+    try:
+        aira.ble.disconnect()
+    except Exception as e:
+        logger.warning(f"Error while disconnecting: {e!r}")
+
+
+def connect_with_backoff(aira, uuid, retries):
+    """Connect to the heatpump, waiting longer after each failure. Returns False after all retries."""
+    for attempt in range(retries + 1):
+        if attempt:
+            wait = min(FIRST_RETRY_WAIT * 2 ** (attempt - 1), MAX_RETRY_WAIT)
+            logger.warning(f"Connection retry {attempt} of {retries} in {wait} seconds")
+            time.sleep(wait)
+        # Always release any half-open session before trying again
+        safe_disconnect(aira)
+        try:
+            # Not aira.ble.connect(): that needs a UUID which only the cloud login sets
+            if aira.ble.connect_uuid(uuid):
+                return True
+            logger.error("Failed to connect to AIRA heatpump")
+        except Exception as e:
+            logger.error(f"Failed to connect to AIRA heatpump with error: {e!r}")
+    return False
+
+
+def run(aira, config):
+    settings = config['settings']
+    uuid = settings['aira_uuid']
+    retries = settings['retries_before_restart']
+
+    logger.info(f"Connecting to AIRA device with UUID: {uuid}")
+    if not connect_with_backoff(aira, uuid, retries):
+        logger.critical("Failed to connect to Aira device - set SCAN as aira_uuid to scan for devices")
+        sys.exit(1)
+
+    logger.info("Connected: Entering upload loop")
+    bad_tries = 0
+    while True:
+        start_scan = time.time()
+        try:
+            aira_state = aira.ble.get_system_check_state()
+            # default=str to handle any non-serializable objects
+            logger.debug(f"AIRA raw data: {json.dumps(aira_state, default=str)}")
+
+            aira_enriched_state = enrich_state(aira_state, settings['dhw_target_temp'])
+            # default=str to handle any non-serializable objects
+            logger.debug(f"AIRA enriched data: {json.dumps(aira_enriched_state, default=str)}")
+
+            for dest in config['destination']:
+                try:
+                    export_rules = config['export_rules'][dest['export_rule']]
+                    upload_to_emoncms(aira_enriched_state, dest, export_rules)
+                except Exception as e:
+                    logger.error(f"Failed to upload to EmonCMS destination {dest['url']} with exception: {e}")
+
+            bad_tries = 0
+
+        except Exception as e:
+            bad_tries += 1
+            logger.warning(f"Exception {e!r} occurred - count of bad tries: {bad_tries}")
+            if bad_tries > retries:
+                logger.critical("Too many failures - exiting")
+                sys.exit(1)
+
+            if not aira.ble.is_connected():
+                logger.warning("Bluetooth connection lost - reconnecting")
+                if not connect_with_backoff(aira, uuid, retries):
+                    logger.critical("Could not reconnect - exiting")
+                    sys.exit(1)
+                logger.warning("Reconnected")
+
+        # wait until next scan, accounting for time taken to process
+        required_wait = settings['scan_interval'] - (time.time() - start_scan)
+        if required_wait < 0:
+            required_wait = 0
+            logger.warning("Processing took longer than scan interval")
+        logger.debug(f"Waiting {required_wait} seconds until next scan")
+        time.sleep(required_wait)
+
+
 def main():
     setup_logging()
+    signal.signal(signal.SIGTERM, handle_sigterm)
 
     # Initialize the library
     aira = AiraHome()
@@ -158,74 +253,19 @@ def main():
     logging.getLogger('pyairahome').setLevel(LOGLEVEL)
 
     config = load_config()
-    
+
     # Lazy additional functionality to scan for AIRA devices
     if config['settings']['aira_uuid'] == 'SCAN':
         logger.info("SCAN found in aira_uuid - performing scan and exiting")
         devices = aira.ble.discover(timeout=5)
         logger.info(devices)
-        exit(0)
+        sys.exit(0)
 
-    logger.info(f"Connecting to AIRA device with UUID: {config['settings']['aira_uuid']}")
     try:
-        connected = aira.ble.connect_uuid(config['settings']['aira_uuid'])
-    except Exception as e:
-        logger.error(f"Failed to connect to AIRA heatpump with error: {e}")
-        aira.ble.disconnect()
-        exit(1)
-    
-    if connected:
-        logger.info("Connected: Entering upload loop")
-        bad_tries = 0
-        while True:
-            start_scan = time.time()
-            try:
-                aira_state = aira.ble.get_system_check_state()
-                # default=str to handle any non-serializable objects
-                logger.debug(f"AIRA raw data: {json.dumps(aira_state, default=str)}")
-
-                aira_enriched_state = enrich_state(aira_state, config['settings']['dhw_target_temp'])
-                # default=str to handle any non-serializable objects
-                logger.debug(f"AIRA enriched data: {json.dumps(aira_enriched_state, default=str)}")
-
-                for dest in config['destination']:
-                    try:
-                        export_rules = config['export_rules'][dest['export_rule']]
-                        upload_to_emoncms(aira_enriched_state, dest, export_rules)
-                    except Exception as e:
-                        logger.error(f"Failed to upload to EmonCMS destination {dest['url']} with exception: {e}")
-
-                bad_tries = 0
-
-            except BLEConnectionError as e:
-                bad_tries += 1
-                logger.warning(f"Exception {e} occurred - count of bad tries: {bad_tries}")
-                if bad_tries > config['settings']['retries_before_restart']:
-                    logger.critical("Too many failures - exiting")
-                    aira.ble.disconnect()
-                    exit(1)
-
-                # this means there is a connection error, meaning aira is probably disconnected
-                time.sleep(5) # wait some time
-                aira.ble.connect() # reconnect
-
-            except Exception as e:
-                bad_tries += 1
-                logger.warning(f"Exception {e} occurred - count of bad tries: {bad_tries}")
-                if bad_tries > config['settings']['retries_before_restart']:
-                    logger.critical("Too many failures - exiting")
-                    aira.ble.disconnect()
-                    exit(1)
-
-            # wait until next scan, accounting for time taken to process
-            required_wait = config['settings']['scan_interval'] - (time.time() - start_scan)
-            if required_wait < 0:
-                required_wait = 0
-                logger.warning("Processing took longer than scan interval")
-            logger.debug(f"Waiting {required_wait} seconds until next scan")
-            time.sleep(required_wait)
-    else:
-        logger.critical("Failed to connect to Aira device - set SCAN as aira_uuid to scan for devices")
+        run(aira, config)
+    finally:
+        # Runs on every way out, including "docker stop"
+        safe_disconnect(aira)
 
 
 if __name__ == '__main__':
