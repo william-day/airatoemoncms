@@ -7,6 +7,8 @@ import json
 import logging
 import yaml
 
+from monthly_log import MonthlyFileHandler
+
 
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
 CONFIG_FILEPATH = '/config/airatoemoncms.yml'
@@ -16,12 +18,15 @@ LOGS_FILEPATH = '/logs/airatoemoncms.log'
 heatpump_hold_running = 0
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=LOGLEVEL,
-    filename=LOGS_FILEPATH,
-    format='%(asctime)s %(levelname)s %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
+
+
+def setup_logging():
+    logging.basicConfig(
+        level=LOGLEVEL,
+        handlers=[MonthlyFileHandler(LOGS_FILEPATH)],
+        format='%(asctime)s %(levelname)s %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
 
 
 def recursive_get(d: dict, keys: list[str]):
@@ -64,7 +69,7 @@ def upload_to_emoncms(aira_enriched_state, destination, export_rules):
         'apikey': destination['api_key']
     }
     
-    logger.debug(f'Posting to EmonCMS URL: {destination['url']} Data: {post_data}')
+    logger.debug(f'Posting to EmonCMS URL: {destination['url']} Data: {dict(post_data, apikey="***")}')
     try:
         x = requests.post(destination['url'], data=post_data, timeout=destination.get('timeout', 5))
 
@@ -143,6 +148,8 @@ def load_config():
 
 
 def main():
+    setup_logging()
+
     # Initialize the library
     aira = AiraHome()
 
