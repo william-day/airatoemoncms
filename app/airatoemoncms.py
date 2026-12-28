@@ -11,7 +11,7 @@ import logging
 import yaml
 
 from monthly_log import MonthlyFileHandler
-from upload_queue import UploadQueue, is_accepted, queue_names, upload_form
+from upload_queue import UploadQueue, queue_names, read_reply, upload_form
 
 
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
@@ -77,7 +77,7 @@ def upload_to_emoncms(aira_enriched_state, destination, export_rules):
         x = requests.post(destination['url'], data=post_data, timeout=destination.get('timeout', 5))
 
         logger.debug(f'EmonCMS response code: {x.status_code} Text: {x.text}')
-        if x.status_code != 200 or not is_accepted(x.text):
+        if x.status_code != 200 or not read_reply(x.text):
             raise Exception(f"Failed to post to EmonCMS - Response code: {x.status_code} Text: {x.text}")
     except requests.exceptions.RequestException as e:
         raise Exception(f"Failed to post to EmonCMS - Exception: {e}")

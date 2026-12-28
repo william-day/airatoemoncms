@@ -26,7 +26,7 @@ WARN_INTERVAL = 3600            # seconds between repeats of the same warning
 
 
 class RetryLater(Exception):
-    """The server could not be reached or had a temporary problem."""
+    """The server could not be reached or did not give a proper answer."""
 
 
 class NotAuthorised(Exception):
@@ -49,15 +49,20 @@ def upload_form(destination, values, timestamp=None):
     return form
 
 
-def is_accepted(text):
-    """Emoncms can report bad data with status 200, so the reply text matters too."""
+def read_reply(text):
+    """True if Emoncms accepted the data, False if it refused it, None if it is not a proper answer.
+
+    The status code is not enough. Emoncms refuses bad data with status 200, and while
+    starting up it sends PHP error pages with status 200 as well.
+    """
     if text.strip().strip('"') == 'ok':
         return True
     try:
         reply = json.loads(text)
     except ValueError:
-        return False
-    return isinstance(reply, dict) and reply.get('success') is True
+        return None
+    success = reply.get('success') if isinstance(reply, dict) else None
+    return success if isinstance(success, bool) else None
 
 
 def post(url, data, timeout):
@@ -69,10 +74,14 @@ def post(url, data, timeout):
     detail = f"Response code: {status} Text: {text[:200]}"
     if status in (401, 403):
         raise NotAuthorised(detail)
-    if status in (408, 429) or status >= 500:
-        raise RetryLater(detail)
-    if status != 200 or not is_accepted(text):
+    answer = read_reply(text)
+    if status == 200 and answer is True:
+        return
+    # Only give up on a reading if Emoncms itself clearly refused it. Anything else,
+    # such as an error page, may be temporary.
+    if status in (400, 413, 422) or (status == 200 and answer is False):
         raise Rejected(detail)
+    raise RetryLater(detail)
 
 
 class UploadQueue:

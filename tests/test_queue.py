@@ -173,8 +173,37 @@ def test_old_data_field_would_keep_the_spaces(emoncms):
     assert list(emoncms.parse_post('{"a": 1, "b": 2}')) == ['a', ' b']
 
 
-@pytest.mark.parametrize('text, accepted', [
+# Seen on 2026-12-28 while Emoncms was starting and its database was not ready
+STARTUP_PAGE = ('<br />\n<b>Fatal error</b>:  Uncaught mysqli_sql_exception: No such file or directory '
+                'in /var/www/emoncms/index.php:74\nStack trace:\n#0 {main}')
+
+
+@pytest.mark.parametrize('text, answer', [
     ('ok', True), ('"ok"', True), ('{"success": true}', True), ('{"success": false, "message": "x"}', False),
-    ('', False), ('true', False), ('<html>', False)])
-def test_replies(text, accepted):
-    assert upload_queue.is_accepted(text) is accepted
+    ('', None), ('true', None), ('{}', None), (STARTUP_PAGE, None)])
+def test_replies(text, answer):
+    assert upload_queue.read_reply(text) is answer
+
+
+@pytest.mark.parametrize('page', [STARTUP_PAGE, ''])
+def test_nothing_is_lost_while_emoncms_starts_up(queue, emoncms, page):
+    emoncms.status = 503
+    for i in range(6):
+        with pytest.raises(RetryLater):
+            queue.upload('d', emoncms.destination(), T + i * 10, {'v': i})
+    emoncms.status, emoncms.page = 200, page
+    for i in range(6, 9):
+        with pytest.raises(RetryLater):
+            queue.upload('d', emoncms.destination(), T + i * 10, {'v': i})
+    emoncms.page = None
+    queue.upload('d', emoncms.destination(), T + 90, {'v': 9})
+    assert emoncms.times == [T + i * 10 for i in range(10)]
+    assert queue.count('d') == 0
+
+
+@pytest.mark.parametrize('status', [302, 404])
+def test_unclear_status_is_kept(queue, emoncms, status):
+    emoncms.status = status
+    with pytest.raises(RetryLater):
+        queue.upload('d', emoncms.destination(), T, {'v': 1})
+    assert queue.count('d') == 1

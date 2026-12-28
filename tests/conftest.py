@@ -20,6 +20,7 @@ class FakeEmoncms:
         self.readings = []   # (time, node, values) in arrival order
         self.requests = []   # (path, form)
         self.status = 200    # anything else is returned for every request
+        self.page = None     # sent with status 200 instead of a proper answer
         self.poison = None   # a time that is always refused
         self.trims_names = False  # emoncms.org strips spaces from names, a local Emoncms does not
         fake = self
@@ -53,6 +54,8 @@ class FakeEmoncms:
         self.requests.append((path, form))
         if self.status != 200:
             return self.status, 'problem'
+        if self.page is not None:
+            return 200, self.page
         full = 'fulljson' in form
         values = json.loads(form['fulljson']) if full else self.parse_post(form['data'])
         new = [(int(form.get('time', 0)), form['node'], values)]
