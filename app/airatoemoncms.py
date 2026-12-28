@@ -2,18 +2,22 @@ from pyairahome import AiraHome
 import requests
 import os
 import signal
+import sqlite3
 import sys
 import time
+import zlib
 import json
 import logging
 import yaml
 
 from monthly_log import MonthlyFileHandler
+from upload_queue import UploadQueue, bulk_url, queue_names
 
 
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
 CONFIG_FILEPATH = '/config/airatoemoncms.yml'
 LOGS_FILEPATH = '/logs/airatoemoncms.log'
+QUEUE_FILEPATH = '/data/upload_queue.sqlite'
 
 # Seconds to wait before reconnecting, doubling after each failure
 FIRST_RETRY_WAIT = 5
@@ -83,6 +87,30 @@ def upload_to_emoncms(aira_enriched_state, destination, export_rules):
             raise Exception(f"Failed to post to EmonCMS - Response code: {x.status_code} Text: {x.text}")
     except requests.exceptions.RequestException as e:
         raise Exception(f"Failed to post to EmonCMS - Exception: {e}")
+
+
+def open_upload_queue(config):
+    """Returns the queue, or None if retry is off or the queue cannot be used."""
+    if config['settings'].get('retry_failed_uploads') is not True:
+        return None
+    try:
+        for destination in config['destination']:
+            bulk_url(destination['url'])  # fails early if the address is not supported
+        queue = UploadQueue(QUEUE_FILEPATH)
+        logger.info("Failed uploads will be kept and sent again")
+        return queue
+    except Exception as e:
+        logger.error(f"Upload retry is off, could not open the queue: {e!r}")
+        return None
+
+
+def upload_with_retry(queue, name, aira_enriched_state, destination, export_rules, timestamp):
+    try:
+        queue.upload(name, destination, timestamp, transform_to_emoncms(aira_enriched_state, export_rules))
+    except (sqlite3.Error, zlib.error, OSError, ValueError) as e:
+        # Trouble with the queue itself must never stop live data
+        logger.error(f"Upload queue problem, sending without it: {e!r}")
+        upload_to_emoncms(aira_enriched_state, destination, export_rules)
 
 
 def calc_heatpump_heat(deltaT, flowRate):
@@ -197,11 +225,14 @@ def run(aira, config):
         sys.exit(1)
 
     logger.info("Connected: Entering upload loop")
+    queue = open_upload_queue(config)
+    names = queue_names(config['destination'])
     bad_tries = 0
     while True:
         start_scan = time.time()
         try:
             aira_state = aira.ble.get_system_check_state()
+            read_time = time.time()
             # default=str to handle any non-serializable objects
             logger.debug(f"AIRA raw data: {json.dumps(aira_state, default=str)}")
 
@@ -209,10 +240,13 @@ def run(aira, config):
             # default=str to handle any non-serializable objects
             logger.debug(f"AIRA enriched data: {json.dumps(aira_enriched_state, default=str)}")
 
-            for dest in config['destination']:
+            for dest, name in zip(config['destination'], names):
                 try:
                     export_rules = config['export_rules'][dest['export_rule']]
-                    upload_to_emoncms(aira_enriched_state, dest, export_rules)
+                    if queue:
+                        upload_with_retry(queue, name, aira_enriched_state, dest, export_rules, read_time)
+                    else:
+                        upload_to_emoncms(aira_enriched_state, dest, export_rules)
                 except Exception as e:
                     logger.error(f"Failed to upload to EmonCMS destination {dest['url']} with exception: {e}")
 
