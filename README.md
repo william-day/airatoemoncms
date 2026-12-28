@@ -84,6 +84,17 @@ If app is updated, rebuild the container as follows.
 
 Three paths used by the `verbose` rule were renamed. In `config/airatoemoncms.yml` change `ambient_temp_avarage_1_h`, `_3_h` and `_24_h` to `ambient_temp_avarage_1h`, `_3h` and `_24h`.
 
+#### Input names with a leading space
+
+Older versions created inputs such as `" heatpump_flowT"` on a local Emoncms, because it kept the space after each comma ([emoncms issue 641](https://github.com/emoncms/emoncms/issues/641)). Readings are now sent as `fulljson`, which gives clean names. Rename the existing inputs once, with the app stopped, or they will no longer update.
+
+```bash
+/usr/bin/python3 tools/clean_input_names.py          # shows what would change
+sudo docker-compose down
+/usr/bin/python3 tools/clean_input_names.py --apply
+sudo docker-compose up -d
+```
+
 ### Rollback
 
 Before an update, save the image that is known to work.

@@ -101,7 +101,15 @@ def test_upload_without_retry_is_unchanged(emoncms, sleeps, monkeypatch):
         app.run(FakeAira(reads=[make_golden.state()]), config(emoncms.destination()))
     path, form = emoncms.requests[0]
     assert path == '/input/post'
-    assert set(form) == {'node', 'data', 'apikey'}
+    assert set(form) == {'node', 'fulljson', 'apikey'}
+    names = list(emoncms.readings[0][2])
+    assert len(names) > 5 and names == [n.strip() for n in names]
+
+
+def test_upload_refused_with_status_200_is_reported(emoncms):
+    emoncms.poison = 0
+    with pytest.raises(Exception, match='Format error'):
+        app.upload_to_emoncms({'a': 1}, emoncms.destination(), {'x': 'a'})
 
 
 def test_api_key_is_not_logged(emoncms, caplog):

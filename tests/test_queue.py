@@ -165,4 +165,16 @@ def test_recovered_readings_use_the_same_input_names_as_live_ones(queue, emoncms
     emoncms.status = 200
     drain(queue, emoncms, T + 40, values)
     assert len(emoncms.readings) >= 5
-    assert {tuple(r[2]) for r in emoncms.readings} == {tuple(emoncms.readings[0][2])}
+    assert {tuple(r[2]) for r in emoncms.readings} == {tuple(values)}
+
+
+def test_old_data_field_would_keep_the_spaces(emoncms):
+    # Why upload_form uses fulljson
+    assert list(emoncms.parse_post('{"a": 1, "b": 2}')) == ['a', ' b']
+
+
+@pytest.mark.parametrize('text, accepted', [
+    ('ok', True), ('"ok"', True), ('{"success": true}', True), ('{"success": false, "message": "x"}', False),
+    ('', False), ('true', False), ('<html>', False)])
+def test_replies(text, accepted):
+    assert upload_queue.is_accepted(text) is accepted

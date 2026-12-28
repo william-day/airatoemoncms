@@ -37,6 +37,29 @@ class Rejected(Exception):
     """The server will never accept this data."""
 
 
+def upload_form(destination, values, timestamp=None):
+    """The form for input/post, used for every upload so input names always match.
+
+    It must be "fulljson". Emoncms does not read the older "data" field as JSON, and
+    keeps the space after each comma as part of the input name (emoncms issue 641).
+    """
+    form = {'node': destination['group'], 'fulljson': json.dumps(values), 'apikey': destination['api_key']}
+    if timestamp is not None:
+        form['time'] = timestamp
+    return form
+
+
+def is_accepted(text):
+    """Emoncms can report bad data with status 200, so the reply text matters too."""
+    if text.strip().strip('"') == 'ok':
+        return True
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(reply, dict) and reply.get('success') is True
+
+
 def post(url, data, timeout):
     try:
         response = requests.post(url, data=data, timeout=timeout)
@@ -48,8 +71,7 @@ def post(url, data, timeout):
         raise NotAuthorised(detail)
     if status in (408, 429) or status >= 500:
         raise RetryLater(detail)
-    # input/post reports bad data with status 200, so the text matters too
-    if status != 200 or text.strip('"') != 'ok':
+    if status != 200 or not is_accepted(text):
         raise Rejected(detail)
 
 
@@ -114,15 +136,7 @@ class UploadQueue:
 
     @staticmethod
     def _send(destination, timestamp, values):
-        # Live and recovered readings must both go through input/post. It names inputs
-        # differently from input/bulk (it can keep the space after each comma), so
-        # recovered readings sent in bulk would end up in different inputs.
-        post(destination['url'], {
-            'node': destination['group'],
-            'data': json.dumps(values),
-            'time': timestamp,
-            'apikey': destination['api_key'],
-        }, destination.get('timeout', 5))
+        post(destination['url'], upload_form(destination, values, timestamp), destination.get('timeout', 5))
 
     def _send_backlog(self, dest, destination):
         """Send the oldest readings first. Returns True if none are left."""

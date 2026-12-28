@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sys
@@ -52,11 +53,13 @@ class FakeEmoncms:
         self.requests.append((path, form))
         if self.status != 200:
             return self.status, 'problem'
-        new = [(int(form.get('time', 0)), form['node'], self.parse_post(form['data']))]
+        full = 'fulljson' in form
+        values = json.loads(form['fulljson']) if full else self.parse_post(form['data'])
+        new = [(int(form.get('time', 0)), form['node'], values)]
         if any(t == self.poison for t, _, _ in new):
             return 200, '{"success": false, "message": "Format error"}'
         self.readings += new
-        return 200, 'ok'
+        return 200, '{"success": true}' if full else 'ok'
 
     @property
     def times(self):
