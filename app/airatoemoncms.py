@@ -11,7 +11,7 @@ import logging
 import yaml
 
 from monthly_log import MonthlyFileHandler
-from upload_queue import UploadQueue, bulk_url, queue_names
+from upload_queue import UploadQueue, queue_names
 
 
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
@@ -94,8 +94,6 @@ def open_upload_queue(config):
     if config['settings'].get('retry_failed_uploads') is not True:
         return None
     try:
-        for destination in config['destination']:
-            bulk_url(destination['url'])  # fails early if the address is not supported
         queue = UploadQueue(QUEUE_FILEPATH)
         logger.info("Failed uploads will be kept and sent again")
         return queue

@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 
 MAX_AGE = 31 * 24 * 3600        # seconds
 MIN_FREE_BYTES = 500 * 1000**2  # leave room on the SD card
-MAX_BATCH = 100                 # queued readings per request
+MAX_PER_SCAN = 10               # queued readings sent per scan and destination
+MAX_SECONDS_PER_SCAN = 3        # stop sending the backlog after this long
 WARN_INTERVAL = 3600            # seconds between repeats of the same warning
 
 
@@ -56,7 +57,6 @@ class UploadQueue:
     def __init__(self, path):
         self._directory = os.path.dirname(path) or '.'
         self._last_warning = {}
-        self._batch = {}
         self._db = sqlite3.connect(path, timeout=2)
         # Fewer writes to the SD card. A power cut may lose the last few entries.
         self._db.execute('PRAGMA journal_mode=WAL')
@@ -78,9 +78,6 @@ class UploadQueue:
     def count(self, dest):
         return self._db.execute('SELECT COUNT(*) FROM readings WHERE dest=?', (dest,)).fetchone()[0]
 
-    def _has_backlog(self, dest):
-        return self._db.execute('SELECT 1 FROM readings WHERE dest=? LIMIT 1', (dest,)).fetchone() is not None
-
     def _add(self, dest, timestamp, values):
         with self._db:
             dropped = self._db.execute('DELETE FROM readings WHERE dest=? AND time<?',
@@ -98,75 +95,58 @@ class UploadQueue:
             self._db.executemany('DELETE FROM readings WHERE id=?', [(i,) for i in ids])
 
     def upload(self, dest, destination, timestamp, values):
-        """Send this reading, plus part of any backlog. Raises if the upload failed."""
+        """Send part of any backlog, then this reading. Raises if an upload failed."""
         timestamp = int(timestamp)
-        # NaN and infinity are not valid JSON and would get a whole batch rejected
+        # NaN and infinity are not valid JSON and would be rejected
         values = {k: v for k, v in values.items() if math.isfinite(v)}
         if not values:
             return
-        if self._has_backlog(dest):
-            self._upload_backlog(dest, destination, timestamp, values)
-            return
         try:
-            post(destination['url'], {
-                'node': destination['group'],
-                'data': json.dumps(values),
-                'time': timestamp,
-                'apikey': destination['api_key'],
-            }, destination.get('timeout', 5))
+            up_to_date = self._send_backlog(dest, destination)
+            if up_to_date:
+                self._send(destination, timestamp, values)
         except RetryLater:
             self._add(dest, timestamp, values)
             raise
+        if not up_to_date:
+            # Older readings are still waiting, so this one has to queue behind them
+            self._add(dest, timestamp, values)
 
-    def _upload_backlog(self, dest, destination, timestamp, values):
-        batch = self._batch.get(dest, MAX_BATCH)
+    @staticmethod
+    def _send(destination, timestamp, values):
+        # Live and recovered readings must both go through input/post. It names inputs
+        # differently from input/bulk (it can keep the space after each comma), so
+        # recovered readings sent in bulk would end up in different inputs.
+        post(destination['url'], {
+            'node': destination['group'],
+            'data': json.dumps(values),
+            'time': timestamp,
+            'apikey': destination['api_key'],
+        }, destination.get('timeout', 5))
+
+    def _send_backlog(self, dest, destination):
+        """Send the oldest readings first. Returns True if none are left."""
         rows = self._db.execute('SELECT id, time, data FROM readings WHERE dest=? ORDER BY time, id LIMIT ?',
-                                (dest, batch + 1)).fetchall()
-        # The current reading may only go along if nothing older is left
-        # behind. A batch of one is sent alone, so a rejection points at that reading.
-        everything = len(rows) <= batch and batch > 1
-        rows = rows[:batch]
-        if not everything:
-            self._add(dest, timestamp, values)
-
-        node = destination['group']
-        items = [[row[1] - timestamp, node, json.loads(zlib.decompress(row[2]))] for row in rows]
-        if everything:
-            items.append([0, node, values])
+                                (dest, MAX_PER_SCAN + 1)).fetchall()
+        if not rows:
+            return True
+        started = time.monotonic()
+        done = []
         try:
-            post(bulk_url(destination['url']), {
-                'data': json.dumps(items),
-                'time': timestamp,
-                'apikey': destination['api_key'],
-            }, destination.get('timeout', 5))
-        except RetryLater:
-            # Perhaps the batch is too big for a slow server, so try a smaller one
-            self._batch[dest] = max(1, batch // 2)
-            if everything:
-                self._add(dest, timestamp, values)
-            raise
-        except Rejected as e:
-            if everything:
-                self._add(dest, timestamp, values)
-            if batch > 1:
-                # Narrow it down, so one bad reading does not cost the good ones
-                self._batch[dest] = max(1, batch // 2)
-            else:
-                logger.error(f"Upload queue: dropping one rejected reading for {dest}: {e}")
-                self._delete([rows[0][0]])
-            raise
-
-        self._delete([row[0] for row in rows])
-        self._batch[dest] = min(MAX_BATCH, batch * 2)
-        if everything:
-            logger.warning(f"Upload queue: backlog cleared for {dest}")
-
-
-def bulk_url(url):
-    base, separator, tail = url.rpartition('/input/post')
-    if not separator:
-        raise ValueError(f"Cannot work out the bulk upload address from {url}")
-    return base + '/input/bulk' + tail
+            for row_id, row_time, data in rows[:MAX_PER_SCAN]:
+                if time.monotonic() - started > MAX_SECONDS_PER_SCAN:
+                    break
+                try:
+                    self._send(destination, row_time, json.loads(zlib.decompress(data)))
+                except Rejected as e:
+                    logger.error(f"Upload queue: dropping one rejected reading for {dest}: {e}")
+                done.append(row_id)
+        finally:
+            self._delete(done)
+        if len(done) < len(rows):
+            return False
+        logger.warning(f"Upload queue: backlog cleared for {dest}")
+        return True
 
 
 def queue_names(destinations):

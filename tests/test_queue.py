@@ -4,7 +4,7 @@ from collections import namedtuple
 import pytest
 
 import upload_queue
-from upload_queue import NotAuthorised, Rejected, RetryLater, UploadQueue, bulk_url, queue_names
+from upload_queue import NotAuthorised, Rejected, RetryLater, UploadQueue, queue_names
 
 T = 1_800_000_000
 
@@ -21,13 +21,13 @@ def fill(queue, n, start=T):
         queue._add('d', start + i * 10, {'v': i})
 
 
-def drain(queue, emoncms, start, limit=200):
+def drain(queue, emoncms, start, values=None, limit=200):
     cycles = 0
     while queue.count('d'):
         cycles += 1
         assert cycles < limit, 'backlog never clears'
         try:
-            queue.upload('d', emoncms.destination(), start + cycles * 10, {'v': -cycles})
+            queue.upload('d', emoncms.destination(), start + cycles * 10, values or {'v': -cycles})
         except (RetryLater, Rejected):
             pass
     return cycles
@@ -54,10 +54,10 @@ def test_outage_is_filled_in_order_with_original_times(queue, emoncms):
 
 
 def test_large_backlog_keeps_order(queue, emoncms):
-    fill(queue, 350)
-    cycles = drain(queue, emoncms, T + 3500)
-    assert cycles == 4
-    assert emoncms.times == [T + i * 10 for i in range(350)] + [T + 3500 + c * 10 for c in range(1, 5)]
+    fill(queue, 45)
+    cycles = drain(queue, emoncms, T + 450)
+    assert cycles == 5
+    assert emoncms.times == [T + i * 10 for i in range(45)] + [T + 450 + c * 10 for c in range(1, 6)]
 
 
 def test_survives_restart(tmp_path, emoncms):
@@ -70,11 +70,24 @@ def test_survives_restart(tmp_path, emoncms):
     assert len(emoncms.readings) == 4
 
 
-def test_slow_server_gets_smaller_batches(queue, emoncms):
-    fill(queue, 60)
-    emoncms.max_items = 10
-    drain(queue, emoncms, T + 600)
-    assert emoncms.times == sorted(set(emoncms.times)) and len(emoncms.times) >= 60
+def test_slow_server_does_not_hold_up_the_scan(queue, emoncms, monkeypatch):
+    fill(queue, 8)
+    clock = iter(range(0, 1000, 2))  # every look at the clock is 2 seconds later
+    monkeypatch.setattr(upload_queue.time, 'monotonic', lambda: next(clock))
+    queue.upload('d', emoncms.destination(), T + 80, {'v': 8})
+    assert emoncms.times == [T]
+    assert queue.count('d') == 8
+
+
+def test_outage_during_catch_up_neither_loses_nor_repeats(queue, emoncms, monkeypatch):
+    fill(queue, 8)
+    handle, count = emoncms.handle, iter(range(100))
+    monkeypatch.setattr(emoncms, 'handle', lambda p, f: (503, 'x') if next(count) == 4 else handle(p, f))
+    with pytest.raises(RetryLater):
+        queue.upload('d', emoncms.destination(), T + 80, {'v': 8})
+    assert (len(emoncms.times), queue.count('d')) == (4, 5)
+    queue.upload('d', emoncms.destination(), T + 90, {'v': 9})
+    assert emoncms.times == [T + i * 10 for i in range(10)]
 
 
 def test_one_bad_reading_does_not_cost_the_others(queue, emoncms):
@@ -135,9 +148,21 @@ def test_api_key_is_not_stored(queue, tmp_path, emoncms):
     assert all(b'SECRETKEY' not in f.read_bytes() for f in tmp_path.iterdir())
 
 
-def test_names_and_bulk_address():
+def test_destination_names_are_unique():
     d = {'url': 'https://e/input/post', 'group': 'g'}
     assert len(set(queue_names([d, d, {**d, 'group': 'h'}]))) == 3
-    assert bulk_url('https://e/emoncms/input/post.json') == 'https://e/emoncms/input/bulk.json'
-    with pytest.raises(ValueError):
-        bulk_url('https://e/other')
+
+
+@pytest.mark.parametrize('trims_names', [False, True])
+def test_recovered_readings_use_the_same_input_names_as_live_ones(queue, emoncms, trims_names):
+    emoncms.trims_names = trims_names
+    values = {'heatpump_elec': 1, 'heatpump_heat': 2.5, 'heatpump_flowT': 3}
+    queue.upload('d', emoncms.destination(), T, values)
+    emoncms.status = 503
+    for i in (1, 2, 3):
+        with pytest.raises(RetryLater):
+            queue.upload('d', emoncms.destination(), T + i * 10, values)
+    emoncms.status = 200
+    drain(queue, emoncms, T + 40, values)
+    assert len(emoncms.readings) >= 5
+    assert {tuple(r[2]) for r in emoncms.readings} == {tuple(emoncms.readings[0][2])}

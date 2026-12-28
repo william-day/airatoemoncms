@@ -105,8 +105,7 @@ Set `retry_failed_uploads: true` under `settings` to keep readings that could no
 
 - Readings are kept for up to 31 days per destination.
 - Nothing more is stored when the disk has less than 500 MB free.
-- Up to 100 stored readings are sent per scan. New readings for that destination wait their turn, so live values lag until the backlog has cleared.
-- The destination `url` must end in `/input/post`.
+- Up to 10 stored readings are sent per scan, so an hour's outage takes about 7 minutes to catch up and a full month over 3 days. New readings for that destination wait their turn, so live values lag until the backlog has cleared.
 
 ### Logs
 

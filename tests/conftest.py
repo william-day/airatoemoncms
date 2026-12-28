@@ -1,5 +1,5 @@
-import json
 import os
+import re
 import sys
 import threading
 import urllib.parse
@@ -13,14 +13,14 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 
 
 class FakeEmoncms:
-    """Behaves like Emoncms input/post and input/bulk."""
+    """Behaves like Emoncms input/post."""
 
     def __init__(self):
         self.readings = []   # (time, node, values) in arrival order
         self.requests = []   # (path, form)
         self.status = 200    # anything else is returned for every request
-        self.max_items = None
         self.poison = None   # a time that is always refused
+        self.trims_names = False  # emoncms.org strips spaces from names, a local Emoncms does not
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -39,19 +39,22 @@ class FakeEmoncms:
         self.url = f'http://127.0.0.1:{self.server.server_port}/input/post'
         threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
 
+    def parse_post(self, data):
+        # Same steps as input_methods.php. It does not parse JSON, so the space after
+        # each comma ends up in the input name: "a", " b", " c"
+        values = {}
+        for pair in re.sub(r'[^\w\s\-.:,]', '', data).split(','):
+            name, value = pair.split(':')
+            values[name.strip() if self.trims_names else name] = float(value)
+        return values
+
     def handle(self, path, form):
         self.requests.append((path, form))
         if self.status != 200:
             return self.status, 'problem'
-        if path.endswith('/bulk'):
-            items = json.loads(form['data'])
-            if self.max_items and len(items) > self.max_items:
-                return 504, 'too slow'
-            new = [(int(form['time']) + i[0], i[1], i[2]) for i in items]
-        else:
-            new = [(int(form.get('time', 0)), form['node'], json.loads(form['data']))]
+        new = [(int(form.get('time', 0)), form['node'], self.parse_post(form['data']))]
         if any(t == self.poison for t, _, _ in new):
-            return (400 if path.endswith('/bulk') else 200), '{"success": false, "message": "Format error"}'
+            return 200, '{"success": false, "message": "Format error"}'
         self.readings += new
         return 200, 'ok'
 

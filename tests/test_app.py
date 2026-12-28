@@ -106,7 +106,7 @@ def test_upload_without_retry_is_unchanged(emoncms, sleeps, monkeypatch):
 
 def test_api_key_is_not_logged(emoncms, caplog):
     caplog.set_level('DEBUG')
-    app.upload_to_emoncms({}, emoncms.destination(), {})
+    app.upload_to_emoncms({'a': 1}, emoncms.destination(), {'x': 'a'})
     assert 'Posting to EmonCMS' in caplog.text
     assert 'SECRETKEY' not in caplog.text
 
