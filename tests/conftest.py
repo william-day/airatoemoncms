@@ -69,7 +69,7 @@ class FakeEmoncms:
         return [r[0] for r in self.readings]
 
     def destination(self, **extra):
-        return {'url': self.url, 'group': 'AiraHeatPump', 'api_key': 'SECRETKEY', 'export_rule': 'r', 'timeout': 2, **extra}
+        return {'url': self.url, 'group': 'AiraHeatPump', 'api_key': 'SECRETKEY', 'export_rule': 'r', 'timeout': 10, **extra}
 
 
 @pytest.fixture

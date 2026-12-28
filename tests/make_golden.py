@@ -43,11 +43,10 @@ RULES = {
 }
 
 
-def outputs(module):
-    module.heatpump_hold_running = 0
-    enriched = [module.enrich_state(s, 50) for s in sequence()]
-    return {'calculated': [e['calculated_values'] for e in enriched],
-            'exported': [module.transform_to_emoncms(e, RULES) for e in enriched]}
+def outputs(calculate, export):
+    states = [calculate(s, 50) for s in sequence()]
+    return {'calculated': [s['calculated_values'] for s in states],
+            'exported': [export(s, RULES) for s in states]}
 
 
 if __name__ == '__main__':
@@ -56,4 +55,4 @@ if __name__ == '__main__':
     logging.basicConfig = lambda **kwargs: None  # the original opened /logs on import
     original = types.ModuleType('original')
     exec(compile(source, 'original', 'exec'), original.__dict__)
-    json.dump(outputs(original), sys.stdout, indent=1)
+    json.dump(outputs(original.enrich_state, original.transform_to_emoncms), sys.stdout, indent=1)

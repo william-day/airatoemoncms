@@ -12,7 +12,7 @@ services:
           - /var/run/dbus/:/var/run/dbus/:z # Needed for dbus access (BLE)
         environment:
             - AIRATOEMONCMS_LOGLEVEL=INFO  # Set log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-        command: python airatoemoncms.py 
+        command: python airatoemoncms.py
         privileged: true
         stop_grace_period: 20s  # Time to close the Bluetooth session cleanly
         restart: "always"

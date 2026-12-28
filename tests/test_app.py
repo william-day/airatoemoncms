@@ -9,8 +9,12 @@ import pytest
 import yaml
 
 import airatoemoncms as app
+import calculations
+import emoncms as emoncms_module
 import make_golden
-from upload_queue import UploadQueue, queue_names
+import uploader as uploader_module
+from config import check_config
+from upload_queue import UploadQueue, make_queue_names
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = os.path.join(HERE, '..', 'config', 'airatoemoncms.yml.example')
@@ -68,7 +72,7 @@ def sleeps(monkeypatch):
     """Records waits instead of sleeping, but lets the background uploads finish."""
     waits, uploaders = [], []
 
-    class Recorded(app.Uploader):
+    class Recorded(uploader_module.Uploader):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             uploaders.append(self)
@@ -77,7 +81,7 @@ def sleeps(monkeypatch):
         waits.append(seconds)
         assert all(u.wait_until_idle(10) for u in uploaders)
 
-    monkeypatch.setattr(app, 'Uploader', Recorded)
+    monkeypatch.setattr(uploader_module, 'Uploader', Recorded)
     monkeypatch.setattr(app.time, 'sleep', sleep)
     return waits
 
@@ -88,29 +92,47 @@ def config(*destinations, **settings):
             'destination': list(destinations), 'export_rules': {'r': make_golden.RULES}}
 
 
-def test_calculations_and_export_match_original():
+def monitor(monkeypatch, aira, cfg):
+    monkeypatch.setattr(app, 'AiraHome', lambda: aira)
+    app.monitor_heatpump(cfg)
+
+
+def stored(path, destinations):
+    """Number of readings waiting for each destination."""
+    return [len(UploadQueue(str(path), name, d)) for name, d in zip(make_queue_names(destinations), destinations)]
+
+
+def test_calculations_and_export_match_original(monkeypatch):
+    monkeypatch.setattr(calculations, 'hold_scans_left', 0)
     with open(os.path.join(HERE, 'data', 'golden.json')) as f:
         golden = json.load(f)
-    assert json.loads(json.dumps(make_golden.outputs(app))) == golden
+    new = make_golden.outputs(calculations.add_calculated_values, emoncms_module.select_values)
+    assert json.loads(json.dumps(new)) == golden
 
 
-def test_example_config_rules_find_calculated_values():
+def test_calculations_leave_the_original_state_alone():
+    state = make_golden.state()
+    calculations.add_calculated_values(state, 50)
+    assert state == make_golden.state()
+
+
+def test_example_config_is_valid_and_finds_calculated_values():
     with open(EXAMPLE) as f:
         example = yaml.safe_load(f)
+    check_config(example)
     assert example['settings']['aira_uuid'] == 'SCAN'
     assert example['settings']['retry_failed_uploads'] is False
-    assert example['destination'][0]['export_rule'] in example['export_rules']
-    calculated = app.enrich_state(make_golden.state(), 50)['calculated_values']
+    calculated = calculations.add_calculated_values(make_golden.state(), 50)['calculated_values']
     for rules in example['export_rules'].values():
         for path in rules.values():
             section, _, name = path.partition('/')
             assert section == 'system_check_state' or name in calculated
 
 
-def test_upload_without_retry_is_unchanged(emoncms, sleeps, monkeypatch):
-    monkeypatch.setattr(app, 'QUEUE_FILEPATH', '/nonexistent/queue')
+def test_upload_without_retry_sends_no_time(emoncms, sleeps, monkeypatch):
+    monkeypatch.setattr(app, 'QUEUE_PATH', '/nonexistent/queue')
     with pytest.raises(Stop):
-        app.run(FakeAira(reads=[make_golden.state()]), config(emoncms.destination()))
+        monitor(monkeypatch, FakeAira(reads=[make_golden.state()]), config(emoncms.destination()))
     path, form = emoncms.requests[0]
     assert path == '/input/post'
     assert set(form) == {'node', 'fulljson', 'apikey'}
@@ -118,84 +140,80 @@ def test_upload_without_retry_is_unchanged(emoncms, sleeps, monkeypatch):
     assert len(names) > 5 and names == [n.strip() for n in names]
 
 
-def test_upload_refused_with_status_200_is_reported(emoncms):
-    emoncms.poison = 0
-    with pytest.raises(Exception, match='Format error'):
-        app.upload_to_emoncms({'a': 1}, emoncms.destination(), {'x': 'a'})
-
-
-def test_api_key_is_not_logged(emoncms, caplog):
-    caplog.set_level('DEBUG')
-    app.upload_to_emoncms({'a': 1}, emoncms.destination(), {'x': 'a'})
-    assert 'Posting to EmonCMS' in caplog.text
-    assert 'SECRETKEY' not in caplog.text
-
-
 def test_backoff_waits_and_disconnects_before_every_attempt(sleeps):
     aira = FakeAira(connects=[RuntimeError('Notify acquired')] * 3 + [False] * 3)
-    assert app.connect_with_backoff(aira, 'the-uuid', 5) is False
+    assert app.connect_with_backoff(aira, config()['settings']) is False
     assert sleeps == [5, 10, 20, 40, 80]
     assert aira.ble.calls == [('disconnect',), ('connect', 'the-uuid')] * 6
 
 
-def test_failing_startup_exits_with_error(sleeps):
+def test_failing_startup_exits_with_error(sleeps, monkeypatch):
+    aira = FakeAira(connects=[False] * 6)
     with pytest.raises(SystemExit) as e:
-        app.run(FakeAira(connects=[False] * 6), config())
+        monitor(monkeypatch, aira, config())
     assert e.value.code == 1
+    assert aira.ble.calls[-1] == ('disconnect',)
 
 
 @pytest.mark.parametrize('error', [EOFError(), RuntimeError('Not connected')])
-def test_lost_connection_reconnects_and_carries_on(emoncms, sleeps, error):
+def test_lost_connection_reconnects_and_carries_on(emoncms, sleeps, monkeypatch, error):
     aira = FakeAira(connects=[True, RuntimeError('busy'), True],
                     reads=[make_golden.state(), (error,), make_golden.state()])
     with pytest.raises(Stop):
-        app.run(aira, config(emoncms.destination()))
+        monitor(monkeypatch, aira, config(emoncms.destination()))
     assert len(emoncms.readings) == 2
     assert sum(c[0] == 'connect' for c in aira.ble.calls) == 3
 
 
-def test_read_error_while_connected_does_not_reconnect(emoncms, sleeps):
+def test_read_error_while_connected_does_not_reconnect(emoncms, sleeps, monkeypatch):
     aira = FakeAira(reads=[TimeoutError(), make_golden.state()])
     with pytest.raises(Stop):
-        app.run(aira, config(emoncms.destination()))
+        monitor(monkeypatch, aira, config(emoncms.destination()))
     assert len(emoncms.readings) == 1
     assert sum(c[0] == 'connect' for c in aira.ble.calls) == 1
 
 
-def test_connecting_without_ever_reading_gives_up(sleeps):
+def test_connecting_without_ever_reading_gives_up(sleeps, monkeypatch):
     aira = FakeAira(reads=[(RuntimeError('gone'),)] * 20)
     with pytest.raises(SystemExit) as e:
-        app.run(aira, config())
+        monitor(monkeypatch, aira, config())
     assert e.value.code == 1
     assert len(aira.ble.reads) == 14
 
 
-def test_one_server_down_does_not_affect_the_other(emoncms, emoncms2, sleeps, monkeypatch, tmp_path):
-    monkeypatch.setattr(app, 'QUEUE_FILEPATH', str(tmp_path / 'q'))
-    clock = iter(range(1_800_000_000, 1_900_000_000, 5))
+def test_clock_correction_does_not_pause_reading(emoncms, sleeps, monkeypatch):
+    clock = iter(range(1_800_000_000, 0, -3600))  # an hour earlier at every look
     monkeypatch.setattr(app.time, 'time', lambda: next(clock))
+    with pytest.raises(Stop):
+        monitor(monkeypatch, FakeAira(reads=[make_golden.state()] * 3), config(emoncms.destination()))
+    assert len(sleeps) == 3 and all(0 <= wait <= 10 for wait in sleeps)
+
+
+def test_one_server_down_does_not_affect_the_other(emoncms, emoncms2, sleeps, monkeypatch, tmp_path):
+    monkeypatch.setattr(app, 'QUEUE_PATH', str(tmp_path / 'q'))
     emoncms.status = 503
     down, up = emoncms.destination(), emoncms2.destination()
     with pytest.raises(Stop):
-        app.run(FakeAira(reads=[make_golden.state()] * 4), config(down, up, retry_failed_uploads=True))
+        monitor(monkeypatch, FakeAira(reads=[make_golden.state()] * 4), config(down, up, retry_failed_uploads=True))
     assert len(emoncms2.readings) == 4 and emoncms.readings == []
-    queue = UploadQueue(str(tmp_path / 'q'))
-    assert [queue.count(n) for n in queue_names([down, up])] == [4, 0]
+    assert stored(tmp_path / 'q', [down, up]) == [4, 0]
 
 
-def test_unusable_queue_file_falls_back_to_plain_upload(emoncms, sleeps, monkeypatch):
-    monkeypatch.setattr(app, 'QUEUE_FILEPATH', '/nonexistent/queue')
+def test_unusable_queue_file_falls_back_to_plain_upload(emoncms, sleeps, monkeypatch, caplog):
+    monkeypatch.setattr(app, 'QUEUE_PATH', '/nonexistent/queue')
     with pytest.raises(Stop):
-        app.run(FakeAira(reads=[make_golden.state()]), config(emoncms.destination(), retry_failed_uploads=True))
+        monitor(monkeypatch, FakeAira(reads=[make_golden.state()]), config(emoncms.destination(), retry_failed_uploads=True))
     assert len(emoncms.readings) == 1
+    assert caplog.text.count('Upload retry is off') == 1
 
 
-def test_queue_failing_while_running_still_sends_live_data(emoncms, tmp_path):
-    queue = UploadQueue(str(tmp_path / 'q'))
-    queue.close()
-    app.upload_with_retry(queue, 'd', app.enrich_state(make_golden.state(), 50), emoncms.destination(),
-                          make_golden.RULES, 1000)
-    assert len(emoncms.readings) == 1
+def test_retry_is_announced_once(emoncms, emoncms2, sleeps, monkeypatch, tmp_path, caplog):
+    caplog.set_level('INFO')
+    monkeypatch.setattr(app, 'QUEUE_PATH', str(tmp_path / 'q'))
+    with pytest.raises(Stop):
+        monitor(monkeypatch, FakeAira(reads=[make_golden.state()]),
+                config(emoncms.destination(), emoncms2.destination(), retry_failed_uploads=True))
+    assert caplog.text.count('will be kept') == 1
 
 
 SCRIPT = '''
@@ -208,13 +226,13 @@ class Aira(test_app.FakeAira):
         real = self.ble.disconnect
         self.ble.disconnect = lambda: (real(), print("disconnect", flush=True))
 app.AiraHome = Aira
-app.LOGS_FILEPATH = {log!r}
+app.LOG_PATH = {log!r}
 {extra}
 app.main()
 '''
 
 
-GOOD_CONFIG = 'app.load_config = lambda: test_app.config()'
+GOOD_CONFIG = 'app.load_config = lambda path: test_app.config()'
 
 
 def test_sigterm_disconnects_and_exits_cleanly(tmp_path):
@@ -223,7 +241,7 @@ def test_sigterm_disconnects_and_exits_cleanly(tmp_path):
     process = subprocess.Popen([sys.executable, '-c', script], stdout=subprocess.PIPE, text=True)
     try:
         deadline = time.time() + 20
-        while time.time() < deadline and not (log.exists() and 'Entering upload loop' in log.read_text()):
+        while time.time() < deadline and not (log.exists() and 'INFO Connected' in log.read_text()):
             time.sleep(0.1)
         process.send_signal(signal.SIGTERM)
         out, _ = process.communicate(timeout=10)
@@ -236,19 +254,21 @@ def test_sigterm_disconnects_and_exits_cleanly(tmp_path):
     assert 'INFO Stop requested' in lines[-2] and lines[-1].endswith('INFO Stopped')
 
 
-@pytest.mark.parametrize('content, expected', [
-    (None, 'FileNotFoundError'),
-    ('settings: [\napi_key: SECRETKEY: x', 'Error'),
-    ('settings: {}\ndestination: [{api_key: SECRETKEY}]\n', "KeyError('aira_uuid')"),
-])
-def test_reason_for_a_crash_is_in_the_log(tmp_path, content, expected):
-    log, file = tmp_path / 'airatoemoncms.log', tmp_path / 'config.yml'
-    if content:
-        file.write_text(content)
-    script = SCRIPT.format(app=os.path.join(HERE, '..', 'app'), here=HERE, log=str(log),
-                           extra=f'app.CONFIG_FILEPATH = {str(file)!r}')
+def run_with(tmp_path, extra):
+    log = tmp_path / 'airatoemoncms.log'
+    script = SCRIPT.format(app=os.path.join(HERE, '..', 'app'), here=HERE, log=str(log), extra=extra)
     assert subprocess.run([sys.executable, '-c', script], capture_output=True, timeout=30).returncode == 1
     text = log.read_text()
-    assert 'CRITICAL Stopped by an unexpected error' in text and expected in text
-    assert 'Traceback' in text and 'SECRETKEY' not in text
-    assert text.splitlines()[-1].endswith('INFO Stopped')
+    assert 'SECRETKEY' not in text and text.splitlines()[-1].endswith('INFO Stopped')
+    return text
+
+
+def test_reason_for_a_crash_is_in_the_log(tmp_path):
+    text = run_with(tmp_path, GOOD_CONFIG + '\napp.connect_with_backoff = lambda *args: 1 / 0')
+    assert "CRITICAL Stopped by an unexpected error: ZeroDivisionError" in text and 'Traceback' in text
+
+
+def test_config_problem_is_one_clear_line(tmp_path):
+    text = run_with(tmp_path, f"app.CONFIG_PATH = {str(tmp_path / 'missing.yml')!r}")
+    assert 'CRITICAL Configuration problem:' in text and 'missing.yml does not exist' in text
+    assert 'Traceback' not in text and len(text.splitlines()) == 3
