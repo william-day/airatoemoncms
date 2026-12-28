@@ -5,7 +5,7 @@ Reads performance data from an Aira heatpump over Bluetooth and sends it to one 
 - Reads the heatpump every 10 seconds, without using the Aira cloud.
 - Sends each server its own choice of values, for example everything to a local Emoncms and a short list to emoncms.org.
 - Reconnects by itself when Bluetooth drops out.
-- Can keep readings while a server is unreachable and send them later with their original time.
+- Keeps readings while a server is unreachable and sends them later with their original time.
 
 **Contents:** [Requirements](#requirements) · [Installation](#installation) · [Configuration](#configuration) · [Updating](#updating) · [Going back](#going-back) · [Retrying failed uploads](#retrying-failed-uploads) · [Logs](#logs) · [Troubleshooting](#troubleshooting) · [Upgrading from older versions](#upgrading-from-older-versions) · [Development](#development) · [Disclaimer](#disclaimer)
 
@@ -97,7 +97,7 @@ sudo docker-compose restart
 | `dhw_target_temp` | Hot water target temperature. It is not read from the heatpump, so change it here if you change it in the Aira app. |
 | `scan_interval` | Seconds between readings |
 | `retries_before_restart` | How many times to retry a lost connection or a failed reading before the app exits and Docker restarts it. The wait between connection attempts grows from 5 to 80 seconds. |
-| `retry_failed_uploads` | `true` keeps readings that could not be uploaded. See [Retrying failed uploads](#retrying-failed-uploads). Off if left out. |
+| `retry_failed_uploads` | `true` keeps readings that could not be uploaded. See [Retrying failed uploads](#retrying-failed-uploads). On in the example configuration, but off if left out. |
 
 ### `destination`
 
@@ -203,7 +203,7 @@ With `retry_failed_uploads: true`, readings that could not be uploaded are store
 - New readings for that server wait their turn, so its live values lag behind until it has caught up.
 - A reading is dropped if Emoncms clearly refuses it. This is logged.
 
-Without this setting, readings that fail to upload are lost.
+This is on in the example configuration. If your configuration is older, add the setting under `settings`. Without it, readings that fail to upload are lost.
 
 ## Logs
 

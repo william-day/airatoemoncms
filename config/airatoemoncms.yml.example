@@ -3,7 +3,7 @@ settings:
   aira_uuid: SCAN  # changeme - populate with Aira Heat Pump UUID
   scan_interval: 10  # in seconds
   retries_before_restart: 5
-  retry_failed_uploads: false  # true keeps readings that fail to upload for up to 31 days and sends them again
+  retry_failed_uploads: true  # keep readings that fail to upload for up to 31 days and send them again
   
 
 # Multiple destination entries can be added

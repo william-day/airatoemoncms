@@ -121,7 +121,7 @@ def test_example_config_is_valid_and_finds_calculated_values():
         example = yaml.safe_load(f)
     check_config(example)
     assert example['settings']['aira_uuid'] == 'SCAN'
-    assert example['settings']['retry_failed_uploads'] is False
+    assert example['settings']['retry_failed_uploads'] is True
     calculated = calculations.add_calculated_values(make_golden.state(), 50)['calculated_values']
     for rules in example['export_rules'].values():
         for path in rules.values():
