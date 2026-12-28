@@ -21,7 +21,7 @@ Emoncms instance is required, this can either be hosted locally (free) or https:
 By default Ubuntu Server 24.04 does not have Bluetooth installed. Install and enable as follows.
 
 ```bash
-sudo apt intall bluez
+sudo apt install bluez
 sudo systemctl start bluetooth
 sudo systemctl enable bluetooth
 ```
@@ -47,7 +47,7 @@ One can change the attribute filter for each destination to export additional fi
 - minimal
 - minimal_plus_buffer
 - minimal_plus_buffer_and_energy_balance
-- minimal_plus_energy_balance
+- minimal_plus_and_energy_balance
 - verbose
 
 ### Aira UUID
@@ -80,9 +80,48 @@ If app is updated, rebuild the container as follows.
  sudo docker-compose up --build --remove-orphans -d
 ```
 
+### Rollback
+
+Before an update, save the image that is known to work.
+
+```bash
+sudo docker tag "$(sudo docker inspect --format '{{.Image}}' airatoemoncms)" airatoemoncms:rollback
+```
+
+To go back to it
+
+```bash
+sudo docker-compose down
+sudo docker-compose -f docker-compose.rollback.yml up -d
+```
+
+### Retry failed uploads
+
+Set `retry_failed_uploads: true` under `settings` to keep readings that could not be uploaded. They are stored in `data/` with their original time and sent again, oldest first, once Emoncms is reachable.
+
+- Readings are kept for up to 31 days per destination.
+- Nothing more is stored when the disk has less than 500 MB free.
+- Up to 100 stored readings are sent per scan. New readings for that destination wait their turn, so live values lag until the backlog has cleared.
+- The destination `url` must end in `/input/post`.
+
 ### Logs
 
-Logs are written to `logs/airatoemoncms.log`
+Logs are written to `logs/airatoemoncms.log`, which holds the current month. Finished months are kept as `logs/airatoemoncms-YYYY-MM.log` and compressed to `.log.gz` once more than three months old. Compressed logs are not deleted.
+
+An existing large log can be split into the same monthly files. The original is not changed.
+
+```bash
+python3 tools/split_log.py logs/airatoemoncms-old.log OUTPUT_DIR
+```
+
+### Tests
+
+The tests use a simulated heatpump and Emoncms server, so they do not need Bluetooth.
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest tests
+```
 
 ## Disclaimer
 
