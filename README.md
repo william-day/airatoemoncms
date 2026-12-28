@@ -124,6 +124,8 @@ Each destination is uploaded to separately in the background, so a slow or unrea
 
 Logs are written to `logs/airatoemoncms.log`, which holds the current month. Finished months are kept as `logs/airatoemoncms-YYYY-MM.log` and compressed to `.log.gz` once more than three months old. Compressed logs are not deleted.
 
+Each entry is one line, and API keys are replaced by `***`. If the app stops because of an unexpected error, the full error is logged as `CRITICAL`. Set `AIRATOEMONCMS_LOGLEVEL=DEBUG` in `docker-compose.yml` to log everything, including full error traces.
+
 An existing large log can be split into the same monthly files. The original is not changed.
 
 ```bash

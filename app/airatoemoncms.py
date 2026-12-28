@@ -6,15 +6,18 @@ import sqlite3
 import sys
 import time
 import zlib
+from importlib.metadata import version
 import json
 import logging
 import yaml
 
+from log_format import OneLineFormatter
 from monthly_log import MonthlyFileHandler
 from upload_queue import UploadQueue, queue_names, read_reply, upload_form
 from uploader import Uploader
 
 
+VERSION = '2026.12.28'
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
 CONFIG_FILEPATH = '/config/airatoemoncms.yml'
 LOGS_FILEPATH = '/logs/airatoemoncms.log'
@@ -35,12 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 def setup_logging():
-    logging.basicConfig(
-        level=LOGLEVEL,
-        handlers=[MonthlyFileHandler(LOGS_FILEPATH)],
-        format='%(asctime)s %(levelname)s %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    )
+    handler = MonthlyFileHandler(LOGS_FILEPATH)
+    formatter = OneLineFormatter('%(asctime)s %(levelname)s %(message)s', '%Y-%m-%d %H:%M:%S',
+                                 full_tracebacks=LOGLEVEL == 'DEBUG')
+    handler.setFormatter(formatter)
+    logging.basicConfig(level=LOGLEVEL, handlers=[handler])
+    return formatter
 
 
 def recursive_get(d: dict, keys: list[str]):
@@ -219,11 +222,7 @@ def enrich_state(original_state, dhw_target_temp):
 
 def load_config():
     with open(CONFIG_FILEPATH, 'r') as f:
-        config = yaml.safe_load(f)
-        return config
-    
-    logger.critical("Failed to load configuration file")
-    exit(1)
+        return yaml.safe_load(f)
 
 
 def handle_sigterm(signum, frame):
@@ -323,8 +322,22 @@ def read_and_upload(aira, settings, uploaders):
 
 
 def main():
-    setup_logging()
+    formatter = setup_logging()
     signal.signal(signal.SIGTERM, handle_sigterm)
+    logger.info(f"Starting airatoemoncms {VERSION} with pyairahome {version('pyairahome')}")
+    try:
+        start(formatter)
+    except Exception as e:
+        # Otherwise the reason would only be in the output of "docker logs"
+        logger.critical(f"Stopped by an unexpected error: {e!r}", exc_info=True)
+        sys.exit(1)
+    finally:
+        logger.info("Stopped")
+
+
+def start(formatter):
+    config = load_config()
+    formatter.hide(d.get('api_key') for d in config['destination'])
 
     # Initialize the library
     aira = AiraHome()
@@ -332,8 +345,6 @@ def main():
     # Difficult to set log level of pyairahome - here appears to mostly work
     logging.getLogger('AiraHome').setLevel(LOGLEVEL)
     logging.getLogger('pyairahome').setLevel(LOGLEVEL)
-
-    config = load_config()
 
     # Lazy additional functionality to scan for AIRA devices
     if config['settings']['aira_uuid'] == 'SCAN':

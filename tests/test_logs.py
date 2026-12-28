@@ -7,6 +7,7 @@ import pytest
 
 import monthly_log
 import split_log
+from log_format import OneLineFormatter
 from monthly_log import MonthlyFileHandler
 
 
@@ -96,3 +97,22 @@ def test_split(tmp_path):
     assert source.read_text() == text
     with pytest.raises(FileExistsError):
         split_log.split_log(str(source), str(out), '2026-12')
+
+
+def formatted(text, level=logging.ERROR, error=None, **options):
+    info = (type(error), error, None) if error else None
+    formatter = OneLineFormatter('%(levelname)s %(message)s', None, **options)
+    formatter.hide(['SECRETKEY', None])
+    return formatter.format(logging.LogRecord('x', level, '', 0, text, None, info))
+
+
+def test_entries_are_one_line_without_keys():
+    assert formatted('page: <br />\n<b>Fatal</b>\nkey=SECRETKEY') == 'ERROR page: <br /> <b>Fatal</b> key=***'
+    # Some errors have no text, so the type has to be kept
+    assert formatted('failed: ', error=EOFError()) == 'ERROR failed: [EOFError()]'
+    assert formatted('failed', error=ValueError('a\nb')).count('\n') == 0
+
+
+def test_full_traceback_for_crashes_and_debug():
+    assert '\nValueError: x' in formatted('crash', logging.CRITICAL, ValueError('x'))
+    assert '\nValueError: x' in formatted('failed', error=ValueError('x'), full_tracebacks=True)

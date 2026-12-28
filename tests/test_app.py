@@ -209,14 +209,17 @@ class Aira(test_app.FakeAira):
         self.ble.disconnect = lambda: (real(), print("disconnect", flush=True))
 app.AiraHome = Aira
 app.LOGS_FILEPATH = {log!r}
-app.load_config = lambda: test_app.config()
+{extra}
 app.main()
 '''
 
 
+GOOD_CONFIG = 'app.load_config = lambda: test_app.config()'
+
+
 def test_sigterm_disconnects_and_exits_cleanly(tmp_path):
     log = tmp_path / 'airatoemoncms.log'
-    script = SCRIPT.format(app=os.path.join(HERE, '..', 'app'), here=HERE, log=str(log))
+    script = SCRIPT.format(app=os.path.join(HERE, '..', 'app'), here=HERE, log=str(log), extra=GOOD_CONFIG)
     process = subprocess.Popen([sys.executable, '-c', script], stdout=subprocess.PIPE, text=True)
     try:
         deadline = time.time() + 20
@@ -228,3 +231,24 @@ def test_sigterm_disconnects_and_exits_cleanly(tmp_path):
         process.kill()
     assert process.returncode == 0
     assert out.split() == ['disconnect', 'disconnect']  # before connecting, and on the way out
+    lines = log.read_text().splitlines()
+    assert 'INFO Starting airatoemoncms' in lines[0] and 'pyairahome 3' in lines[0]
+    assert 'INFO Stop requested' in lines[-2] and lines[-1].endswith('INFO Stopped')
+
+
+@pytest.mark.parametrize('content, expected', [
+    (None, 'FileNotFoundError'),
+    ('settings: [\napi_key: SECRETKEY: x', 'Error'),
+    ('settings: {}\ndestination: [{api_key: SECRETKEY}]\n', "KeyError('aira_uuid')"),
+])
+def test_reason_for_a_crash_is_in_the_log(tmp_path, content, expected):
+    log, file = tmp_path / 'airatoemoncms.log', tmp_path / 'config.yml'
+    if content:
+        file.write_text(content)
+    script = SCRIPT.format(app=os.path.join(HERE, '..', 'app'), here=HERE, log=str(log),
+                           extra=f'app.CONFIG_FILEPATH = {str(file)!r}')
+    assert subprocess.run([sys.executable, '-c', script], capture_output=True, timeout=30).returncode == 1
+    text = log.read_text()
+    assert 'CRITICAL Stopped by an unexpected error' in text and expected in text
+    assert 'Traceback' in text and 'SECRETKEY' not in text
+    assert text.splitlines()[-1].endswith('INFO Stopped')
