@@ -1,7 +1,7 @@
 # Runs a previously saved image instead of building one. See "Rollback" in README.md.
 #   sudo docker-compose down
 #   sudo docker-compose -f docker-compose.rollback.yml up -d
-# Use another saved image with: sudo ROLLBACK_TAG=stage5 docker-compose -f ...
+# Use another saved image with: sudo env ROLLBACK_TAG=stage5 docker-compose -f ...
 services:
     app:
         image: airatoemoncms:${ROLLBACK_TAG:-rollback}

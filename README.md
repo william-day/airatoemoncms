@@ -80,6 +80,10 @@ If app is updated, rebuild the container as follows.
  sudo docker-compose up --build --remove-orphans -d
 ```
 
+#### Upgrading from pyairahome 2.x to 3.0.0
+
+Three paths used by the `verbose` rule were renamed. In `config/airatoemoncms.yml` change `ambient_temp_avarage_1_h`, `_3_h` and `_24_h` to `ambient_temp_avarage_1h`, `_3h` and `_24h`.
+
 ### Rollback
 
 Before an update, save the image that is known to work.

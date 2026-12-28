@@ -1,6 +1,6 @@
-# Exact versions from the working container (pip freeze, 2026-12-28).
+# Exact versions: the working container of 2026-12-28, with pyairahome upgraded from 2.2.4.
 # Pinned so that a rebuild cannot silently pull in newer Bluetooth packages.
-pyairahome==2.2.4
+pyairahome==3.0.0
 PyYAML==6.0.3
 requests==2.32.5
 

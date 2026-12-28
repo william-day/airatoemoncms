@@ -104,9 +104,9 @@ export_rules:
     current_phase2: system_check_state/energy_calculation/current_phase_2
     cop_now: system_check_state/energy_calculation/cop_now
     energy_balance: system_check_state/energy_balance/energy_balance
-    ambient_temp_average1h: system_check_state/heating_mode/ambient_temp_avarage_1_h
-    ambient_temp_average3h: system_check_state/heating_mode/ambient_temp_avarage_3_h
-    ambient_temp_average24h: system_check_state/heating_mode/ambient_temp_avarage_24_h
+    ambient_temp_average1h: system_check_state/heating_mode/ambient_temp_avarage_1h
+    ambient_temp_average3h: system_check_state/heating_mode/ambient_temp_avarage_3h
+    ambient_temp_average24h: system_check_state/heating_mode/ambient_temp_avarage_24h
     calculated_setpoints_supply: system_check_state/calculated_setpoints/supply
     calculated_setpoints_supply_zone1: system_check_state/calculated_setpoints/supply_zone_1
     megmet_compressor_limit_percent_calculated: system_check_state/megmet_status/compressor_limit_percent_calculated
