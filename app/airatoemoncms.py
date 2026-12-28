@@ -77,9 +77,6 @@ def upload_to_emoncms(aira_enriched_state, destination, export_rules):
 
 def calc_heatpump_heat(deltaT, flowRate):
     heat = deltaT * 4184 * flowRate / 60 # Watts
-    # avoid negative spikes
-    if heat < 0:
-        heat = 0
     return heat
 
 
@@ -89,7 +86,7 @@ def enrich_state(original_state, dhw_target_temp):
     enriched_state = original_state.copy()
 
     deltaT = original_state['system_check_state']['sensor_values']['outdoor_unit_supply_temperature'] - original_state['system_check_state']['sensor_values']['outdoor_unit_return_temperature']
-    flowRate = original_state['system_check_state']['sensor_values']['flow_meter1']
+    flowRate = original_state['system_check_state']['sensor_values']['flow_meter_1']
 
     enriched_state['calculated_values'] = {}
     enriched_state['calculated_values']['heating_power'] = calc_heatpump_heat(deltaT, flowRate)
@@ -98,7 +95,13 @@ def enrich_state(original_state, dhw_target_temp):
     enriched_state['calculated_values']['immersion_elec'] = 0
     if original_state['system_check_state']['inline_heater_status']['is_active']:
         enriched_state['calculated_values']['immersion_elec'] = original_state['system_check_state']['energy_calculation']['current_electrical_power_w']
-        enriched_state['calculated_values']['heating_power'] = original_state['system_check_state']['energy_calculation']['current_electrical_power_w']
+        
+        # This values means HP generated power to Emoncms. Set to zero when immersion is on
+        enriched_state['calculated_values']['heating_power'] = 0
+        # approximate that *all* power is going to immersion when on. Emoncms calculates COP with and without immersion
+        enriched_state['calculated_values']['non_immersion_elec'] = 0
+    else:
+        enriched_state['calculated_values']['non_immersion_elec'] = original_state['system_check_state']['energy_calculation']['current_electrical_power_w']
 
     heatpump_dhw = 0
     heatpump_ch = 0
@@ -157,7 +160,12 @@ def main():
         exit(0)
 
     logger.info(f"Connecting to AIRA device with UUID: {config['settings']['aira_uuid']}")
-    connected = aira.ble.connect_uuid(config['settings']['aira_uuid'])
+    try:
+        connected = aira.ble.connect_uuid(config['settings']['aira_uuid'])
+    except Exception as e:
+        logger.error(f"Failed to connect to AIRA heatpump with error: {e}")
+        aira.ble.disconnect()
+        exit(1)
     
     if connected:
         logger.info("Connected: Entering upload loop")
@@ -187,6 +195,7 @@ def main():
                 logger.warning(f"Exception {e} occurred - count of bad tries: {bad_tries}")
                 if bad_tries > config['settings']['retries_before_restart']:
                     logger.critical("Too many failures - exiting")
+                    aira.ble.disconnect()
                     exit(1)
 
                 # this means there is a connection error, meaning aira is probably disconnected
@@ -198,6 +207,7 @@ def main():
                 logger.warning(f"Exception {e} occurred - count of bad tries: {bad_tries}")
                 if bad_tries > config['settings']['retries_before_restart']:
                     logger.critical("Too many failures - exiting")
+                    aira.ble.disconnect()
                     exit(1)
 
             # wait until next scan, accounting for time taken to process
