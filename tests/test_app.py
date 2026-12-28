@@ -65,8 +65,20 @@ class FakeAira:
 
 @pytest.fixture
 def sleeps(monkeypatch):
-    waits = []
-    monkeypatch.setattr(app.time, 'sleep', waits.append)
+    """Records waits instead of sleeping, but lets the background uploads finish."""
+    waits, uploaders = [], []
+
+    class Recorded(app.Uploader):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            uploaders.append(self)
+
+    def sleep(seconds):
+        waits.append(seconds)
+        assert all(u.wait_until_idle(10) for u in uploaders)
+
+    monkeypatch.setattr(app, 'Uploader', Recorded)
+    monkeypatch.setattr(app.time, 'sleep', sleep)
     return waits
 
 

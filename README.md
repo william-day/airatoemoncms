@@ -118,6 +118,8 @@ Set `retry_failed_uploads: true` under `settings` to keep readings that could no
 - Nothing more is stored when the disk has less than 500 MB free.
 - Up to 10 stored readings are sent per scan, so an hour's outage takes about 7 minutes to catch up and a full month over 3 days. New readings for that destination wait their turn, so live values lag until the backlog has cleared.
 
+Each destination is uploaded to separately in the background, so a slow or unreachable server delays neither reading the heatpump nor the other destinations.
+
 ### Logs
 
 Logs are written to `logs/airatoemoncms.log`, which holds the current month. Finished months are kept as `logs/airatoemoncms-YYYY-MM.log` and compressed to `.log.gz` once more than three months old. Compressed logs are not deleted.

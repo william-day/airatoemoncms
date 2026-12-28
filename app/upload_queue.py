@@ -121,6 +121,10 @@ class UploadQueue:
             self._db.execute('INSERT INTO readings (dest, time, data) VALUES (?, ?, ?)',
                              (dest, timestamp, zlib.compress(json.dumps(values).encode())))
 
+    def keep(self, dest, timestamp, values):
+        """Store a reading to be sent later."""
+        self._add(dest, int(timestamp), {k: v for k, v in values.items() if math.isfinite(v)})
+
     def _delete(self, ids):
         with self._db:
             self._db.executemany('DELETE FROM readings WHERE id=?', [(i,) for i in ids])

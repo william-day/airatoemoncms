@@ -12,6 +12,7 @@ import yaml
 
 from monthly_log import MonthlyFileHandler
 from upload_queue import UploadQueue, queue_names, read_reply, upload_form
+from uploader import Uploader
 
 
 LOGLEVEL = os.environ.get('AIRATOEMONCMS_LOGLEVEL', 'INFO').upper()
@@ -22,6 +23,10 @@ QUEUE_FILEPATH = '/data/upload_queue.sqlite'
 # Seconds to wait before reconnecting, doubling after each failure
 FIRST_RETRY_WAIT = 5
 MAX_RETRY_WAIT = 80
+
+# Seconds for uploads to finish when stopping. Docker allows 20 in total.
+STOP_SENDING_AFTER = 2
+STOP_WAITING_AFTER = 5
 
 # We don't want to continue heat calcs if heatpump is not running for a while
 heatpump_hold_running = 0
@@ -68,9 +73,9 @@ def transform_to_emoncms(aira_enriched_state, export_rules):
     return emoncms_format
 
 
-def upload_to_emoncms(aira_enriched_state, destination, export_rules):
+def upload_to_emoncms(aira_enriched_state, destination, export_rules, timestamp=None):
     emoncms_data = transform_to_emoncms(aira_enriched_state, export_rules)
-    post_data = upload_form(destination, emoncms_data)
+    post_data = upload_form(destination, emoncms_data, timestamp)
 
     logger.debug(f'Posting to EmonCMS URL: {destination['url']} Data: {dict(post_data, apikey="***")}')
     try:
@@ -102,7 +107,56 @@ def upload_with_retry(queue, name, aira_enriched_state, destination, export_rule
     except (sqlite3.Error, zlib.error, OSError, ValueError) as e:
         # Trouble with the queue itself must never stop live data
         logger.error(f"Upload queue problem, sending without it: {e!r}")
-        upload_to_emoncms(aira_enriched_state, destination, export_rules)
+        upload_to_emoncms(aira_enriched_state, destination, export_rules, int(timestamp))
+
+
+def start_uploaders(config):
+    """One background uploader per destination, by queue name."""
+    retry = config['settings'].get('retry_failed_uploads') is True
+    if retry:
+        # Prepares the file once, before several threads open it
+        queue = open_upload_queue(config)
+        if queue:
+            queue.close()
+
+    def sender(name, destination):
+        def open_sender():
+            # Opened here because SQLite connections belong to one thread
+            queue = open_upload_queue(config)
+
+            def send(timestamp, state):
+                export_rules = config['export_rules'][destination['export_rule']]
+                if queue:
+                    upload_with_retry(queue, name, state, destination, export_rules, timestamp)
+                else:
+                    upload_to_emoncms(state, destination, export_rules, int(timestamp) if retry else None)
+            return send
+        return open_sender
+
+    destinations = config['destination']
+    return {name: Uploader(d['url'], sender(name, d), keep_all=retry)
+            for name, d in zip(queue_names(destinations), destinations)}
+
+
+def stop_uploaders(uploaders, config):
+    """Let uploads finish briefly, then keep whatever is left for the next start."""
+    for uploader in uploaders.values():
+        uploader.request_stop(STOP_SENDING_AFTER)
+    give_up = time.monotonic() + STOP_WAITING_AFTER
+    left = {name: u.join(max(0, give_up - time.monotonic())) for name, u in uploaders.items()}
+    if not any(left.values()):
+        return
+    queue = open_upload_queue(config)
+    if not queue:
+        return
+    rules = {name: config['export_rules'][d['export_rule']]
+             for name, d in zip(queue_names(config['destination']), config['destination'])}
+    try:
+        for name, readings in left.items():
+            for timestamp, state in readings:
+                queue.keep(name, timestamp, transform_to_emoncms(state, rules[name]))
+    except Exception as e:
+        logger.error(f"Could not keep unsent readings: {e!r}")
 
 
 def calc_heatpump_heat(deltaT, flowRate):
@@ -217,8 +271,16 @@ def run(aira, config):
         sys.exit(1)
 
     logger.info("Connected: Entering upload loop")
-    queue = open_upload_queue(config)
-    names = queue_names(config['destination'])
+    uploaders = start_uploaders(config)
+    try:
+        read_and_upload(aira, settings, uploaders)
+    finally:
+        stop_uploaders(uploaders, config)
+
+
+def read_and_upload(aira, settings, uploaders):
+    uuid = settings['aira_uuid']
+    retries = settings['retries_before_restart']
     bad_tries = 0
     while True:
         start_scan = time.time()
@@ -232,15 +294,8 @@ def run(aira, config):
             # default=str to handle any non-serializable objects
             logger.debug(f"AIRA enriched data: {json.dumps(aira_enriched_state, default=str)}")
 
-            for dest, name in zip(config['destination'], names):
-                try:
-                    export_rules = config['export_rules'][dest['export_rule']]
-                    if queue:
-                        upload_with_retry(queue, name, aira_enriched_state, dest, export_rules, read_time)
-                    else:
-                        upload_to_emoncms(aira_enriched_state, dest, export_rules)
-                except Exception as e:
-                    logger.error(f"Failed to upload to EmonCMS destination {dest['url']} with exception: {e}")
+            for uploader in uploaders.values():
+                uploader.submit(read_time, aira_enriched_state)
 
             bad_tries = 0
 
