@@ -1,0 +1,18 @@
+# Runs a previously saved image instead of building one. See "Going back" in README.md.
+# Apart from "image", keep this the same as docker-compose.yml.
+services:
+    app:
+        image: airatoemoncms:${ROLLBACK_TAG:-rollback}
+        container_name: airatoemoncms
+        volumes:
+          - /etc/localtime:/etc/localtime:ro  # Mount host's localtime (read-only)
+          - ./config:/config:ro # Mount config directory (read-only)
+          - ./logs:/logs  # Mount logs directory
+          - ./data:/data  # Readings waiting to be uploaded again
+          - /var/run/dbus/:/var/run/dbus/:z # Needed for dbus access (BLE)
+        environment:
+            - AIRATOEMONCMS_LOGLEVEL=INFO  # Set log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+        command: python airatoemoncms.py
+        privileged: true
+        stop_grace_period: 20s  # Time to close the Bluetooth session cleanly
+        restart: "always"

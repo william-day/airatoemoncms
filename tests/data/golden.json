@@ -1,0 +1,348 @@
+{
+ "calculated": [
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 1500,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 1500,
+   "heatpump_dhw": 1,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0,
+   "immersion_elec": 1500,
+   "non_immersion_elec": 0,
+   "heatpump_dhw": 1,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": -6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 1500,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 6772.85,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0,
+   "immersion_elec": 0,
+   "non_immersion_elec": 20,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0.0,
+   "immersion_elec": 0,
+   "non_immersion_elec": 1500,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "dhw_target_temperature": 50
+  },
+  {
+   "heating_power": 0,
+   "immersion_elec": 3000,
+   "non_immersion_elec": 0,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "dhw_target_temperature": 50
+  }
+ ],
+ "exported": [
+  {
+   "heatpump_elec": 1500,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 1500,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 1,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 0,
+   "heatpump_heat": 0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 1,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 1500,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 1500,
+   "heatpump_heat": -6772.85,
+   "heatpump_flowT": 30.0,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 6772.85,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 20,
+   "heatpump_heat": 0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 0,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 1500,
+   "heatpump_heat": 0.0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 0,
+   "defrost": 1
+  },
+  {
+   "heatpump_elec": 0,
+   "heatpump_heat": 0,
+   "heatpump_flowT": 40.5,
+   "heatpump_outsideT": -2.5,
+   "heatpump_dhw": 0,
+   "heatpump_ch": 1,
+   "heatpump_dhwTargetT": 50,
+   "immersion_elec": 3000,
+   "defrost": 1
+  }
+ ]
+}
