@@ -7,7 +7,7 @@ Reads performance data from an Aira heatpump over Bluetooth and sends it to one 
 - Reconnects by itself when Bluetooth drops out.
 - Keeps readings while a server is unreachable and sends them later with their original time.
 
-**Contents:** [Requirements](#requirements) · [Installation](#installation) · [Configuration](#configuration) · [Updating](#updating) · [Going back](#going-back) · [Retrying failed uploads](#retrying-failed-uploads) · [Logs](#logs) · [Troubleshooting](#troubleshooting) · [Upgrading from older versions](#upgrading-from-older-versions) · [Development](#development) · [Disclaimer](#disclaimer)
+**Contents:** [Requirements](#requirements) · [Installation](#installation) · [Configuration](#configuration) · [Updating](#updating) · [Going back](#going-back) · [Retrying failed uploads](#retrying-failed-uploads) · [Heatpump settings](#heatpump-settings) · [Logs](#logs) · [Troubleshooting](#troubleshooting) · [Upgrading from older versions](#upgrading-from-older-versions) · [Development](#development) · [Disclaimer](#disclaimer)
 
 ## Requirements
 
@@ -40,7 +40,7 @@ cp config/airatoemoncms.yml.example config/airatoemoncms.yml
 
 Edit `config/airatoemoncms.yml` and set:
 
-- `dhw_target_temp`: the hot water target temperature set in the Aira app
+- `dhw_target_temp`: the hot water target temperature set in the Aira app, used until the heatpump reports it
 - `api_key`: the Read & Write API key of your Emoncms account
 - `url`: for your own server, `http://<address>/input/post`
 
@@ -94,7 +94,7 @@ sudo docker-compose restart
 | Setting | Meaning |
 | --- | --- |
 | `aira_uuid` | UUID of the heatpump, or `SCAN` to look for it |
-| `dhw_target_temp` | Hot water target temperature. It is not read from the heatpump, so change it here if you change it in the Aira app. |
+| `dhw_target_temp` | Hot water target temperature, used until the heatpump reports its own. That is read every 5 minutes, so a change in the Aira app is picked up by itself. |
 | `scan_interval` | Seconds between readings |
 | `retries_before_restart` | How many times to retry a lost connection or a failed reading before the app exits and Docker restarts it. The wait between connection attempts grows from 5 to 80 seconds. |
 | `retry_failed_uploads` | `true` keeps readings that could not be uploaded. See [Retrying failed uploads](#retrying-failed-uploads). On in the example configuration, but off if left out. |
@@ -149,7 +149,7 @@ To make your own, add a rule with one `input name: path` line per value. Paths s
 | `non_immersion_elec` | Electrical power in watts while the immersion heater is off, otherwise 0 |
 | `heatpump_dhw` | 1 while heating hot water, otherwise 0 |
 | `heatpump_ch` | 1 while running but not heating hot water, otherwise 0 |
-| `dhw_target_temperature` | `dhw_target_temp` from the settings |
+| `dhw_target_temperature` | Hot water target reported by the heatpump, or `dhw_target_temp` from the settings if it has not reported one |
 
 Only numbers and on/off values can be sent. Anything else is skipped with a warning in the log.
 
@@ -205,6 +205,17 @@ With `retry_failed_uploads: true`, readings that could not be uploaded are store
 
 This is on in the example configuration. If your configuration is older, add the setting under `settings`. Without it, readings that fail to upload are lost.
 
+## Heatpump settings
+
+`data/heatpump.json` holds the latest settings read from the heatpump, updated every 5 minutes:
+
+- `state`: heat curves, target temperatures, schedules, software versions and more
+- `configuration`: installer settings, such as pump speeds, alarm limits and the immersion heater
+
+`read_at` is when each part was last read. If a part cannot be read, its previous values stay.
+
+The file contains device IDs and serial numbers, so check it before sharing.
+
 ## Logs
 
 | File in `logs/` | Contents |
@@ -215,6 +226,8 @@ This is on in the example configuration. If your configuration is older, add the
 
 API keys are replaced by `***`. Logs written by versions before 2026.12.28 may still contain them, so check before sharing those.
 
+The heatpump's software versions are logged after each start, and `Heatpump software changed: ...` when one of them changes.
+
 For more detail, set `AIRATOEMONCMS_LOGLEVEL=DEBUG` in `docker-compose.yml`, then run `sudo docker-compose down` and `sudo docker-compose up -d`. This logs every reading in full, so the file grows quickly.
 
 ## Troubleshooting
@@ -224,6 +237,7 @@ For more detail, set `AIRATOEMONCMS_LOGLEVEL=DEBUG` in `docker-compose.yml`, the
 | `Configuration problem: ...` | Correct what it describes in `config/airatoemoncms.yml`. The app keeps restarting until then. |
 | `Failed to connect to the heatpump` | Check that Bluetooth is running (`systemctl status bluetooth`) and that the heatpump is in range. If the Aira app is connected over Bluetooth, closing it may help. If it never connects, check the UUID with `SCAN`. |
 | `Bluetooth connection lost - reconnecting` | Nothing, if `Reconnected` follows. |
+| `Could not read the heatpump's status or configuration` | Nothing, if it is occasional. Readings continue, and it is tried again after 5 minutes. |
 | `Processing took longer than scan interval` | Nothing, if it is occasional. Otherwise increase `scan_interval`. |
 | `Response code: 401` | The API key is wrong. New readings are not kept until it is corrected, even with `retry_failed_uploads`. |
 | `Failed to upload to Emoncms destination ...` | Check that the server is running and that `url` is right. |
@@ -276,6 +290,7 @@ The code is copied into the image, so changes only take effect after a build.
 | `emoncms.py` | Selects the values to send and posts them |
 | `uploader.py` | One background thread per server |
 | `upload_queue.py` | Stores readings that could not be uploaded |
+| `snapshot.py` | Writes `data/heatpump.json` |
 | `monthly_log.py`, `log_format.py` | Log files and their format |
 
 The tests use a simulated heatpump and Emoncms server, so they need neither Bluetooth nor a real server:

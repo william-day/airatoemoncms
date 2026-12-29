@@ -25,10 +25,15 @@ class Stop(BaseException):
 
 
 class FakeBle:
-    """connects: results for connect_uuid. reads: states or errors; Stop when used up."""
+    """connects: results for connect_uuid. reads: states or errors; Stop when used up.
 
-    def __init__(self, connects=(), reads=()):
+    states, configurations: answers or errors; the last one is repeated.
+    """
+
+    def __init__(self, connects=(), reads=(), states=({},), configurations=({},)):
         self.connects, self.reads = list(connects), list(reads)
+        self.states, self.configurations = list(states), list(configurations)
+        self.requests = []
         self.connected = False
         self.calls = []
 
@@ -50,7 +55,21 @@ class FakeBle:
     def is_connected(self):
         return self.connected
 
+    def get_states(self):
+        return self.answer('state', self.states)
+
+    def get_configuration(self):
+        return self.answer('configuration', self.configurations)
+
+    def answer(self, name, answers):
+        self.requests.append(name)
+        item = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(item, Exception):
+            raise item
+        return item
+
     def get_system_check_state(self):
+        self.requests.append('reading')
         if not self.reads:
             raise Stop
         item = self.reads.pop(0)
@@ -65,6 +84,13 @@ class FakeBle:
 class FakeAira:
     def __init__(self, *args, **kwargs):
         self.ble = FakeBle(*args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def snapshot_path(monkeypatch, tmp_path):
+    path = tmp_path / 'heatpump.json'
+    monkeypatch.setattr(app, 'SNAPSHOT_PATH', str(path))
+    return path
 
 
 @pytest.fixture
@@ -227,6 +253,7 @@ class Aira(test_app.FakeAira):
         self.ble.disconnect = lambda: (real(), print("disconnect", flush=True))
 app.AiraHome = Aira
 app.LOG_PATH = {log!r}
+app.SNAPSHOT_PATH = {log!r} + '.json'
 {extra}
 app.main()
 '''

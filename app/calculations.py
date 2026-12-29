@@ -55,7 +55,6 @@ def add_calculated_values(aira_state, dhw_target_temp):
             'non_immersion_elec': non_immersion_elec,
             'heatpump_dhw': 1 if running and heating_water else 0,
             'heatpump_ch': 1 if running and not heating_water else 0,
-            # Reading this from the heatpump needs a different Bluetooth call, so use the configured value
             'dhw_target_temperature': dhw_target_temp,
         },
     }
